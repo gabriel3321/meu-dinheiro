@@ -35,6 +35,10 @@ No Safari, abra o endereço publicado, toque em **Compartilhar → Adicionar à 
 - Edições em aparelhos diferentes são conciliadas por registro. Para duas alterações do mesmo registro, vence a versão com o maior marcador de tempo, com desempate por identificador. Deixe a hora automática ativada nos aparelhos. Exclusões também são sincronizadas.
 - A sincronização usa uma conexão contínua enquanto o app está aberto. Offline, alterações ficam numa fila persistente e o envio é retomado automaticamente. Limpar os dados do navegador antes da sincronização pode apagar alterações locais. O histórico de alterações ocupa parte da cota do banco.
 
+### Importar um comprovante Pix
+
+Toque em **Importar Pix** e escolha uma foto, uma captura de tela ou um PDF de até 20 MB. O leitor tenta identificar o valor, a data e a descrição. Em PDFs, ele lê a primeira página e usa reconhecimento de imagem quando necessário. Escolha **Entrada** ou **Saída**, confira os campos e toque em **Salvar lançamento**. Se a leitura falhar, você pode preencher os campos manualmente. No primeiro uso de cada formato, abra o app com internet para carregar o leitor. A foto ou PDF fica no aparelho. Apenas o lançamento confirmado entra na sincronização.
+
 ## 5. Conferir em dois aparelhos
 
 1. Com a carteira zerada nos dois, registre R$ 50,00 de entrada no iPhone e R$ 18,00 de gasto no PC. Confira o saldo de R$ 32,00 em ambos.
