@@ -1,16 +1,1 @@
-const prefix='meu-dinheiro:'+self.registration.scope+':';
-const cacheName=prefix+'2';
-const files=['./','./index.html','./style.css','./config.js','./app.js','./store.js','./cloud.js','./manifest.json','./icons/apple.png','./icons/icon-192.png','./icons/icon-512.png'];
-const own=new Set(files.map(f=>new URL(f,self.registration.scope).href));
-self.addEventListener('install',event=>event.waitUntil((async()=>{
-  const cache=await caches.open(cacheName);await cache.addAll(files.map(f=>new Request(f,{cache:'reload'})));await self.skipWaiting();
-})()));
-self.addEventListener('activate',event=>event.waitUntil((async()=>{
-  for(const name of await caches.keys())if(name.startsWith(prefix)&&name!==cacheName)await caches.delete(name);
-  await self.clients.claim();
-})()));
-self.addEventListener('fetch',event=>{
-  if(event.request.method!=='GET'||!own.has(event.request.url))return;
-  event.respondWith((async()=>{const cache=await caches.open(cacheName);return await cache.match(event.request)||fetch(event.request)})());
-});
-
+const t="meu-dinheiro:"+self.registration.scope+":";const s=t+"3";const a=["./","./index.html","./style.css","./config.js","./app.js","./store.js","./cloud.js","./manifest.json","./icons/apple.png","./icons/icon-192.png","./icons/icon-512.png"];const e=new Set(a.map(e=>new URL(e,self.registration.scope).href));self.addEventListener("install",e=>e.waitUntil((async()=>{const e=await caches.open(s);await e.addAll(a.map(e=>new Request(e,{cache:"reload"})));await self.skipWaiting()})()));self.addEventListener("activate",e=>e.waitUntil((async()=>{for(const e of await caches.keys())if(e.startsWith(t)&&e!==s)await caches.delete(e);await self.clients.claim()})()));self.addEventListener("fetch",t=>{if(t.request.method!=="GET"||!e.has(t.request.url))return;t.respondWith((async()=>{const e=await caches.open(s);return await e.match(t.request)||fetch(t.request)})())});
