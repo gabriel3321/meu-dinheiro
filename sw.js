@@ -1,5 +1,5 @@
 const prefix='meu-dinheiro:'+self.registration.scope+':';
-const cacheName=prefix+'1';
+const cacheName=prefix+'2';
 const files=['./','./index.html','./style.css','./config.js','./app.js','./store.js','./cloud.js','./manifest.json','./icons/apple.png','./icons/icon-192.png','./icons/icon-512.png'];
 const own=new Set(files.map(f=>new URL(f,self.registration.scope).href));
 self.addEventListener('install',event=>event.waitUntil((async()=>{

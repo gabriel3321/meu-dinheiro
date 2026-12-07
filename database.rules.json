@@ -3,9 +3,9 @@
     "wallets": {
       "$uid": {
         "events": {
-          ".read": "auth != null && auth.uid === $uid && $uid === 'COLE_O_UID_AQUI'",
+          ".read": "auth != null && auth.uid === $uid && $uid === 'qi9lVXhkzzUtza2q0g97YP3kXpD3'",
           "$event": {
-            ".write": "auth != null && auth.uid === $uid && $uid === 'COLE_O_UID_AQUI' && newData.exists()",
+            ".write": "auth != null && auth.uid === $uid && $uid === 'qi9lVXhkzzUtza2q0g97YP3kXpD3' && newData.exists()",
             ".validate": "newData.hasChildren(['key','stamp']) && newData.child('stamp').val() === $event && (newData.child('deleted').val() === true || newData.hasChild('value'))"
           }
         }
