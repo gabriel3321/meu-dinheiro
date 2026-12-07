@@ -1,0 +1,15 @@
+{
+  "rules": {
+    "wallets": {
+      "$uid": {
+        "events": {
+          ".read": "auth != null && auth.uid === $uid && $uid === 'COLE_O_UID_AQUI'",
+          "$event": {
+            ".write": "auth != null && auth.uid === $uid && $uid === 'COLE_O_UID_AQUI' && newData.exists()",
+            ".validate": "newData.hasChildren(['key','stamp']) && newData.child('stamp').val() === $event && (newData.child('deleted').val() === true || newData.hasChild('value'))"
+          }
+        }
+      }
+    }
+  }
+}

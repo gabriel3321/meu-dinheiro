@@ -1,661 +1,102 @@
-(() => {
-  "use strict";
-
-  const STORAGE_KEY = "meu_dinheiro_pwa_v1";
-
-  const defaultState = {
-    transactions: [],
-    goal: {
-      title: "Reserva pessoal",
-      targetAmount: 1000.0
-    }
-  };
-
-  let state = loadState();
-  let currentFilter = "all";
-  let pendingConfirmCallback = null;
-
-  // Elementos principais
-  const currentMonthLabel = document.getElementById("currentMonthLabel");
-  const currentBalanceEl = document.getElementById("currentBalance");
-  const monthlyIncomeEl = document.getElementById("monthlyIncome");
-  const monthlyExpenseEl = document.getElementById("monthlyExpense");
-
-  // Objetivo
-  const goalTitleDisplay = document.getElementById("goalTitleDisplay");
-  const goalTargetDisplay = document.getElementById("goalTargetDisplay");
-  const goalProgressFill = document.getElementById("goalProgressFill");
-  const goalProgressBarAria = document.getElementById("goalProgressBarAria");
-  const goalPercentDisplay = document.getElementById("goalPercentDisplay");
-  const goalSavedDisplay = document.getElementById("goalSavedDisplay");
-  const goalRemainingDisplay = document.getElementById("goalRemainingDisplay");
-
-  // Histórico
-  const transactionListEl = document.getElementById("transactionList");
-  const emptyStateEl = document.getElementById("emptyState");
-  const historyCountEl = document.getElementById("historyCount");
-  const filterPills = document.querySelectorAll(".filter-pill");
-
-  // Formulários e Campos
-  const incomeForm = document.getElementById("incomeForm");
-  const incomeEditId = document.getElementById("incomeEditId");
-  const incomeAmountInput = document.getElementById("incomeAmount");
-  const incomeSourceInput = document.getElementById("incomeSource");
-  const incomeDateInput = document.getElementById("incomeDate");
-  const incomeModalTitle = document.getElementById("incomeModalTitle");
-  const incomeSubmitBtn = document.getElementById("incomeSubmitBtn");
-
-  const expenseForm = document.getElementById("expenseForm");
-  const expenseEditId = document.getElementById("expenseEditId");
-  const expenseAmountInput = document.getElementById("expenseAmount");
-  const expenseDescriptionInput = document.getElementById("expenseDescription");
-  const expenseDateInput = document.getElementById("expenseDate");
-  const expenseModalTitle = document.getElementById("expenseModalTitle");
-  const expenseSubmitBtn = document.getElementById("expenseSubmitBtn");
-
-  const goalForm = document.getElementById("goalForm");
-  const goalNameInput = document.getElementById("goalNameInput");
-  const goalAmountInput = document.getElementById("goalAmountInput");
-
-  // Toast
-  const toastEl = document.getElementById("toast");
-  let toastTimer = null;
-
-  // --- PERSISTÊNCIA ---
-  function loadState() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return structuredClone(defaultState);
-      const parsed = JSON.parse(raw);
-      return {
-        transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
-        goal: parsed.goal && typeof parsed.goal.targetAmount === "number"
-          ? parsed.goal
-          : structuredClone(defaultState.goal)
-      };
-    } catch (e) {
-      return structuredClone(defaultState);
-    }
-  }
-
-  function saveState() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {
-      showToast("Erro ao salvar no aparelho.");
-    }
-  }
-
-  // --- FORMATAÇÃO ---
-  function formatBRL(value) {
-    return value.toLocaleString("pt-BR", {
-      style: "currency",
-      currency: "BRL"
+import {init,read,save,id,validChange,validKey,legacyChanges} from './store.js';
+import * as cloud from './cloud.js';
+const $=s=>document.querySelector(s), fmt=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
+const money=c=>fmt.format(c/100);
+const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const icon=n=>'<svg aria-hidden="true"><use href="#'+n+'"/></svg>';
+const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+let items=[],filter='all',action,noticeTimer,renderID=0;
+const dialog=$('#dialog'),form=$('#form'),fields=$('#fields');
+function toast(message){$('#toast').textContent=message;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('#toast').textContent='',2600)}
+function animated(el,end){
+  if(el.dataset.end===String(end))return;
+  el.dataset.end=end;cancelAnimationFrame(el.animation);
+  const begin=Number(el.dataset.current||0),start=performance.now(),instant=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function tick(t){const p=instant?1:Math.min(1,(t-start)/340),v=Math.round(begin+(end-begin)*(1-(1-p)**3));el.dataset.current=v;el.textContent=money(v);if(p<1)el.animation=requestAnimationFrame(tick)}
+  el.animation=requestAnimationFrame(tick);
+}
+async function render(){
+  const generation=++renderID,all=await read('items');if(generation!==renderID)return;
+  items=all.filter(e=>!e.deleted);
+  const goal=items.find(e=>e.key==='goal')?.value,month=today().slice(0,7);
+  let balance=0,inc=0,exp=0;
+  const rows=items.filter(e=>e.key!=='goal').sort((a,b)=>b.value.date.localeCompare(a.value.date)||b.stamp.localeCompare(a.stamp));
+  for(const {value:v} of rows){const incoming=v.kind==='income';balance+=incoming?v.cents:-v.cents;if(v.date.startsWith(month)){if(incoming)inc+=v.cents;else exp+=v.cents}}
+  animated($('#balance'),balance);animated($('#income'),inc);animated($('#expense'),exp);
+  $('#month').textContent=new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric'}).format(new Date());
+  $('#status').textContent='●  '+cloud.state;
+  document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)));
+  const visible=rows.filter(e=>filter==='all'||e.value.kind===filter);
+  $('#list').innerHTML=visible.map(({key,value:v})=>{
+    const inc=v.kind==='income';
+    return '<div class="row"><span class="badge '+(inc?'green':'red')+'">'+icon(inc?'down':'up')+'</span><div class="desc"><b>'+escape(v.name)+'</b><small>'+v.date.split('-').reverse().join('/')+'</small></div><span class="amount '+(inc?'in':'out')+'">'+(inc?'+':'−')+' '+money(v.cents)+'</span><button class="edit" data-key="'+key+'" aria-label="Editar '+escape(v.name)+'">•••</button></div>';
+  }).join('')||'<p class="empty">'+(rows.length?'Nenhum lançamento neste filtro.':'Seus lançamentos aparecem aqui quando você registrar a primeira entrada ou gasto.')+'</p>';
+  const area=$('#goal');
+  if(!goal){area.innerHTML='<p class="empty">Para que você quer guardar dinheiro?</p><button id="setGoal">＋ Definir objetivo</button>';return}
+  const saved=Math.min(goal.cents,Math.max(0,balance)),percent=Math.floor(saved/goal.cents*100);
+  if(!area.querySelector('.track'))area.innerHTML='<h3></h3><div class="details"><span id="targetValue"></span><b id="percent"></b></div><div class="track" role="progressbar" aria-label="Progresso do objetivo" aria-valuemin="0" aria-valuemax="100"><i></i></div><p id="progressText"></p><button id="setGoal">Editar objetivo</button>';
+  area.querySelector('h3').textContent=goal.name;$('#targetValue').textContent='Meta de '+money(goal.cents);$('#percent').textContent=percent+'%';$('.track').setAttribute('aria-valuenow',percent);$('.track i').style.width=percent+'%';$('#progressText').textContent=money(saved)+' guardados · '+(saved===goal.cents?'Objetivo alcançado!':'Faltam '+money(goal.cents-saved));
+}
+function modal(title,html,fn){
+  $('#title').textContent=title;dialog.setAttribute('aria-labelledby','title');fields.innerHTML=html;$('#error').textContent='';action=fn;
+  if(!dialog.open)dialog.showModal();
+  fields.querySelector('input:not([type=file]),button')?.focus();
+}
+let closing=false;
+function close(){if(closing)return;closing=true;dialog.classList.add('closing');setTimeout(()=>{dialog.close();dialog.classList.remove('closing');closing=false},145)}
+$('#close').onclick=close;dialog.oncancel=e=>{e.preventDefault();close()};
+form.onsubmit=async e=>{e.preventDefault();if(closing||!action||form.dataset.busy)return;form.dataset.busy='1';try{await action()}catch(err){$('#error').textContent=err.message||'Falha ao salvar.'}finally{delete form.dataset.busy}};
+const channel='BroadcastChannel' in window?new BroadcastChannel('md:'+new URL('.',location.href).pathname):null;
+async function commit(changes){await save(changes);await render();channel?.postMessage('change');cloud.flush();close();toast('Alterações salvas')}
+function ask(title,message,label,fn){modal(title,'<p>'+escape(message)+'</p><button class="positive">'+escape(label)+'</button><button type="button" id="cancel">Cancelar</button>',fn);$('#cancel').onclick=close}
+function editor(kind,key){
+  const old=items.find(e=>e.key===key)?.value,goal=kind==='goal',inc=kind==='income';
+  modal(goal?'Meu objetivo':old?'Editar lançamento':inc?'Adicionar dinheiro':'Registrar gasto',
+    '<label>'+ (goal?'Nome do objetivo':inc?'De onde veio o dinheiro?':'O que você comprou?')+'<input id="name" required maxlength="100"></label><label>'+(goal?'Valor da meta':inc?'Valor recebido':'Valor gasto')+'<input id="value" required inputmode="numeric" autocomplete="off" placeholder="R$ 0,00"></label>'+
+    (goal?'':'<label>Data<input id="date" type="date" required></label>')+'<button class="'+(goal||inc?'positive':'negative')+'">Salvar '+(goal?'objetivo':'lançamento')+'</button>'+(old?'<button type="button" id="delete">Excluir '+(goal?'objetivo':'lançamento')+'</button>':''),
+    async()=>{
+      const value={kind,name:$('#name').value.trim(),cents:Number($('#value').value.replace(/\D/g,''))};if(!goal)value.date=$('#date').value;
+      const c={key:key||(goal?'goal':id()),value};
+      if(!validChange(c))throw Error('Informe uma descrição, um valor maior que zero e uma data válida.');
+      if(old)ask('Salvar alterações?',value.name+' · '+money(value.cents),'Confirmar edição',()=>commit([c]));else await commit([c]);
     });
+  $('#name').value=old?.name||'';$('#value').value=old?money(old.cents):'';
+  $('#value').oninput=e=>{const d=e.target.value.replace(/\D/g,'').replace(/^0+/,'').slice(0,11);e.target.value=d?money(Number(d)):''};
+  if(!goal)$('#date').value=old?.date||today();
+  if(old)$('#delete').onclick=()=>ask('Excluir '+(goal?'objetivo':'lançamento')+'?',old.name+' · '+money(old.cents),'Confirmar exclusão',()=>commit([{key,deleted:true}]));
+}
+function settings(){
+  modal('Ajustes','<h3>Sincronização</h3><p>'+escape(cloud.state)+'</p>'+
+    (cloud.configured?'<button type="button" id="login">'+(cloud.signed()?'Reconectar carteira':'Conectar minha carteira')+'</button>':'<p class="muted">Para conectar o celular e o computador, configure o Firebase seguindo o README.md do projeto.</p>')+
+    '<h3>Backup</h3><button type="button" id="export">Exportar arquivo JSON</button><button type="button" id="import">Restaurar arquivo JSON</button><input hidden id="file" type="file" accept=".json,application/json">',null);
+  if($('#login'))$('#login').onclick=()=>modal('Conectar carteira','<p>Use o mesmo acesso pessoal nos dois aparelhos. Os lançamentos locais serão reunidos na carteira.</p><label>E-mail<input id="email" type="email" autocomplete="username" required></label><label>Senha<input id="password" type="password" autocomplete="current-password" required></label><button class="positive">Conectar</button>',async()=>{await cloud.login($('#email').value.trim(),$('#password').value);close();toast('Carteira conectada')});
+  $('#export').onclick=async()=>{const data=(await read('items')).filter(e=>!e.deleted).map(({key,value})=>({key,value}));const url=URL.createObjectURL(new Blob([JSON.stringify({app:'meu-dinheiro',version:1,items:data},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='meu-dinheiro-'+today()+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)};
+  $('#import').onclick=()=>$('#file').click();
+  $('#file').onchange=async e=>{try{
+    const f=e.target.files[0];if(!f)return;if(f.size>10000000)throw Error('O limite por arquivo é 10 MB.');
+    let b=JSON.parse(await f.text());
+    const legacy=b?.data??b;
+    if(Array.isArray(legacy?.transactions))b={app:'meu-dinheiro',version:1,items:await legacyChanges(legacy)};
+    if(b.app!=='meu-dinheiro'||b.version!==1||!Array.isArray(b.items)||!b.items.every(c=>c && (validKey(c.key)||c.key==='goal') && !('deleted' in c) && validChange(c))||new Set(b.items.map(c=>c.key)).size!==b.items.length)throw Error();
+    const changes=b.items.map(({key,value:v})=>({key,value:{kind:v.kind,name:v.name,cents:v.cents,...(v.kind==='goal'?{}:{date:v.date})}}));
+    ask('Restaurar backup?',changes.length+' item(ns). Itens com o mesmo identificador serão atualizados. Os demais serão mantidos.','Restaurar',()=>commit(changes));
+  }catch(err){$('#error').textContent=err.message.includes('10 MB')?err.message:'Arquivo inválido. Selecione um backup do Meu Dinheiro.'}finally{e.target.value=''}};
+}
+async function boot(){
+  await init();
+  if(!await read('meta','legacy-v1')){
+    const raw=localStorage.getItem('meu_dinheiro_pwa_v1');
+    if(raw)try{await save(await legacyChanges(JSON.parse(raw)),{migration:true})}
+    catch{alert('Os dados antigos continuam salvos neste aparelho. A migração automática falhou. Você pode restaurar um backup em Ajustes.')}
   }
+  await render();cloud.start(render);
+  $('#add').onclick=()=>editor('income');$('#spend').onclick=()=>editor('expense');$('#settings').onclick=settings;
+  $('#list').onclick=e=>{const key=e.target.closest('[data-key]')?.dataset.key;if(key)editor(items.find(i=>i.key===key).value.kind,key)};
+  $('#goal').onclick=e=>{if(e.target.closest('#setGoal'))editor('goal','goal')};
+  $('.filters').onclick=e=>{if(e.target.dataset.filter){filter=e.target.dataset.filter;render()}};
+  if(channel)channel.onmessage=()=>{render();cloud.flush()};
+  addEventListener('focus',render);setInterval(()=>{if(!document.hidden)render()},60000);
+}
+boot().catch(()=>{$('#status').textContent='Armazenamento indisponível. Abra pelo Safari ou Chrome com dados locais permitidos.'});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>toast('Cache offline indisponível neste navegador.'));
 
-  function formatNumberToMask(value) {
-    const cents = Math.round(Number(value || 0) * 100);
-    return (cents / 100).toLocaleString("pt-BR", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    });
-  }
-
-  function parseMaskToNumber(maskedStr) {
-    const digits = String(maskedStr || "").replace(/\D/g, "");
-    if (!digits) return 0;
-    return parseInt(digits, 10) / 100;
-  }
-
-  function attachCurrencyMask(inputEl) {
-    inputEl.addEventListener("input", () => {
-      const digits = inputEl.value.replace(/\D/g, "");
-      if (!digits) {
-        inputEl.value = "";
-        return;
-      }
-      const numeric = parseInt(digits, 10) / 100;
-      inputEl.value = numeric.toLocaleString("pt-BR", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2
-      });
-    });
-  }
-
-  function getTodayLocalISO() {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, "0");
-    const d = String(now.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-  }
-
-  function formatDateBR(isoDate) {
-    if (!isoDate || !isoDate.includes("-")) return "";
-    const [y, m, d] = isoDate.split("-");
-    return `${d}/${m}/${y}`;
-  }
-
-  function getCurrentMonthPrefix() {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, "0");
-    return `${y}-${m}`;
-  }
-
-  function updateHeaderMonth() {
-    const now = new Date();
-    const label = now.toLocaleDateString("pt-BR", {
-      month: "long",
-      year: "numeric"
-    });
-    currentMonthLabel.textContent = label;
-  }
-
-  // --- CÁLCULO AUTOMÁTICO & RENDERIZAÇÃO ---
-  function renderAll() {
-    let totalIncome = 0;
-    let totalExpense = 0;
-    let monthIncome = 0;
-    let monthExpense = 0;
-
-    const currentMonth = getCurrentMonthPrefix();
-
-    for (const tx of state.transactions) {
-      const amount = Number(tx.amount) || 0;
-      const isCurrentMonth = typeof tx.date === "string" && tx.date.startsWith(currentMonth);
-
-      if (tx.type === "income") {
-        totalIncome += amount;
-        if (isCurrentMonth) monthIncome += amount;
-      } else if (tx.type === "expense") {
-        totalExpense += amount;
-        if (isCurrentMonth) monthExpense += amount;
-      }
-    }
-
-    const currentBalance = totalIncome - totalExpense;
-
-    currentBalanceEl.textContent = formatBRL(currentBalance);
-    currentBalanceEl.classList.toggle("is-negative", currentBalance < 0);
-
-    monthlyIncomeEl.textContent = formatBRL(monthIncome);
-    monthlyExpenseEl.textContent = formatBRL(monthExpense);
-
-    renderGoal(currentBalance);
-    renderHistory();
-  }
-
-  function renderGoal(currentBalance) {
-    const title = state.goal.title || "Meu Objetivo";
-    const target = Math.max(1, Number(state.goal.targetAmount) || 1000);
-    const saved = Math.max(0, currentBalance);
-    const remaining = Math.max(0, target - saved);
-    const percent = Math.min(100, Math.round((saved / target) * 100));
-
-    goalTitleDisplay.textContent = title;
-    goalTargetDisplay.textContent = formatBRL(target);
-    goalProgressFill.style.width = `${percent}%`;
-    goalProgressBarAria.setAttribute("aria-valuenow", String(percent));
-    goalPercentDisplay.textContent = `${percent}%`;
-    goalSavedDisplay.textContent = formatBRL(saved);
-
-    if (saved >= target) {
-      goalRemainingDisplay.textContent = "🎉 Meta alcançada!";
-      goalRemainingDisplay.classList.remove("text-navy");
-      goalRemainingDisplay.classList.add("text-green");
-    } else {
-      goalRemainingDisplay.textContent = formatBRL(remaining);
-      goalRemainingDisplay.classList.remove("text-green");
-      goalRemainingDisplay.classList.add("text-navy");
-    }
-  }
-
-  function renderHistory() {
-    const sorted = [...state.transactions].sort((a, b) => {
-      if (a.date !== b.date) return b.date.localeCompare(a.date);
-      return (b.createdAt || 0) - (a.createdAt || 0);
-    });
-
-    const filtered = sorted.filter((tx) => {
-      if (currentFilter === "all") return true;
-      return tx.type === currentFilter;
-    });
-
-    historyCountEl.textContent =
-      filtered.length === 1 ? "1 registro" : `${filtered.length} registros`;
-
-    transactionListEl.innerHTML = "";
-
-    if (filtered.length === 0) {
-      emptyStateEl.classList.add("visible");
-      return;
-    }
-
-    emptyStateEl.classList.remove("visible");
-
-    const fragment = document.createDocumentFragment();
-
-    for (const tx of filtered) {
-      const li = document.createElement("li");
-      li.className = "transaction-item";
-
-      const isIncome = tx.type === "income";
-      const sign = isIncome ? "+" : "-";
-
-      li.innerHTML = `
-        <div class="tx-left">
-          <div class="tx-badge ${isIncome ? "income" : "expense"}" aria-hidden="true">
-            ${
-              isIncome
-                ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline></svg>`
-                : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><polyline points="19 12 12 19 5 12"></polyline></svg>`
-            }
-          </div>
-          <div class="tx-info">
-            <div class="tx-title"></div>
-            <div class="tx-date">${formatDateBR(tx.date)}</div>
-          </div>
-        </div>
-        <div class="tx-right">
-          <span class="tx-amount ${isIncome ? "income" : "expense"}">${sign} ${formatBRL(tx.amount)}</span>
-          <div class="tx-actions">
-            <button type="button" class="btn-tx-action edit" data-edit-id="${tx.id}" aria-label="Editar registro" title="Editar">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
-              </svg>
-            </button>
-            <button type="button" class="btn-tx-action delete" data-delete-id="${tx.id}" aria-label="Excluir registro" title="Excluir">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="3 6 5 6 21 6"></polyline>
-                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-              </svg>
-            </button>
-          </div>
-        </div>
-      `;
-
-      li.querySelector(".tx-title").textContent = tx.description;
-      fragment.appendChild(li);
-    }
-
-    transactionListEl.appendChild(fragment);
-  }
-
-  // --- MODAIS ---
-  function openModal(modalId) {
-    const modal = document.getElementById(modalId);
-    if (!modal) return;
-    modal.classList.add("open");
-    modal.setAttribute("aria-hidden", "false");
-    document.body.classList.add("modal-open");
-  }
-
-  function closeModal(modalId) {
-    const modal = document.getElementById(modalId);
-    if (!modal) return;
-    modal.classList.remove("open");
-    modal.setAttribute("aria-hidden", "true");
-    document.body.classList.remove("modal-open");
-  }
-
-  document.querySelectorAll("[data-close-modal]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      closeModal(btn.getAttribute("data-close-modal"));
-    });
-  });
-
-  document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
-    backdrop.addEventListener("click", (e) => {
-      if (e.target === backdrop) {
-        closeModal(backdrop.id);
-      }
-    });
-  });
-
-  // --- ABRIR FORMULÁRIOS ---
-  document.getElementById("openIncomeBtn").addEventListener("click", () => {
-    incomeEditId.value = "";
-    incomeAmountInput.value = "";
-    incomeSourceInput.value = "";
-    incomeDateInput.value = getTodayLocalISO();
-    incomeModalTitle.textContent = "🟢 Adicionar Dinheiro";
-    incomeSubmitBtn.textContent = "Salvar Dinheiro";
-    openModal("incomeModal");
-    setTimeout(() => incomeAmountInput.focus(), 220);
-  });
-
-  document.getElementById("openExpenseBtn").addEventListener("click", () => {
-    expenseEditId.value = "";
-    expenseAmountInput.value = "";
-    expenseDescriptionInput.value = "";
-    expenseDateInput.value = getTodayLocalISO();
-    expenseModalTitle.textContent = "🔴 Registrar Gasto";
-    expenseSubmitBtn.textContent = "Salvar Gasto";
-    openModal("expenseModal");
-    setTimeout(() => expenseAmountInput.focus(), 220);
-  });
-
-  document.getElementById("openGoalBtn").addEventListener("click", () => {
-    goalNameInput.value = state.goal.title || "";
-    goalAmountInput.value = formatNumberToMask(state.goal.targetAmount || 1000);
-    openModal("goalModal");
-    setTimeout(() => goalNameInput.focus(), 220);
-  });
-
-  document.getElementById("openBackupBtn").addEventListener("click", () => {
-    openModal("backupModal");
-  });
-
-  // --- SALVAR ENTRADA ---
-  incomeForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const amount = parseMaskToNumber(incomeAmountInput.value);
-    const description = incomeSourceInput.value.trim();
-    const date = incomeDateInput.value || getTodayLocalISO();
-
-    if (amount <= 0) {
-      showToast("Informe um valor maior que zero.");
-      incomeAmountInput.focus();
-      return;
-    }
-
-    if (!description) {
-      showToast("Informe de onde veio o dinheiro.");
-      incomeSourceInput.focus();
-      return;
-    }
-
-    const editId = incomeEditId.value;
-    if (editId) {
-      const idx = state.transactions.findIndex((t) => t.id === editId);
-      if (idx !== -1) {
-        state.transactions[idx] = {
-          ...state.transactions[idx],
-          amount,
-          description,
-          date
-        };
-      }
-      showToast("Entrada atualizada! ✅");
-    } else {
-      state.transactions.push({
-        id: "tx_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
-        type: "income",
-        amount,
-        description,
-        date,
-        createdAt: Date.now()
-      });
-      showToast("Dinheiro adicionado! 🟢");
-    }
-
-    saveState();
-    renderAll();
-    closeModal("incomeModal");
-  });
-
-  // --- SALVAR GASTO ---
-  expenseForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const amount = parseMaskToNumber(expenseAmountInput.value);
-    const description = expenseDescriptionInput.value.trim();
-    const date = expenseDateInput.value || getTodayLocalISO();
-
-    if (amount <= 0) {
-      showToast("Informe um valor maior que zero.");
-      expenseAmountInput.focus();
-      return;
-    }
-
-    if (!description) {
-      showToast("Informe o que você comprou.");
-      expenseDescriptionInput.focus();
-      return;
-    }
-
-    const editId = expenseEditId.value;
-    if (editId) {
-      const idx = state.transactions.findIndex((t) => t.id === editId);
-      if (idx !== -1) {
-        state.transactions[idx] = {
-          ...state.transactions[idx],
-          amount,
-          description,
-          date
-        };
-      }
-      showToast("Gasto atualizado! ✅");
-    } else {
-      state.transactions.push({
-        id: "tx_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
-        type: "expense",
-        amount,
-        description,
-        date,
-        createdAt: Date.now()
-      });
-      showToast("Gasto registrado! 🔴");
-    }
-
-    saveState();
-    renderAll();
-    closeModal("expenseModal");
-  });
-
-  // --- SALVAR OBJETIVO ---
-  goalForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const title = goalNameInput.value.trim();
-    const targetAmount = parseMaskToNumber(goalAmountInput.value);
-
-    if (!title) {
-      showToast("Escreva qual é o seu objetivo.");
-      goalNameInput.focus();
-      return;
-    }
-
-    if (targetAmount <= 0) {
-      showToast("Informe o valor da meta.");
-      goalAmountInput.focus();
-      return;
-    }
-
-    state.goal = { title, targetAmount };
-    saveState();
-    renderAll();
-    closeModal("goalModal");
-    showToast("Objetivo salvo! 🎯");
-  });
-
-  // --- EDITAR & EXCLUIR NO HISTÓRICO ---
-  transactionListEl.addEventListener("click", (e) => {
-    const editBtn = e.target.closest("[data-edit-id]");
-    const deleteBtn = e.target.closest("[data-delete-id]");
-
-    if (editBtn) {
-      const id = editBtn.getAttribute("data-edit-id");
-      const tx = state.transactions.find((t) => t.id === id);
-      if (!tx) return;
-
-      if (tx.type === "income") {
-        incomeEditId.value = tx.id;
-        incomeAmountInput.value = formatNumberToMask(tx.amount);
-        incomeSourceInput.value = tx.description;
-        incomeDateInput.value = tx.date;
-        incomeModalTitle.textContent = "✏️ Editar Entrada";
-        incomeSubmitBtn.textContent = "Atualizar Entrada";
-        openModal("incomeModal");
-      } else {
-        expenseEditId.value = tx.id;
-        expenseAmountInput.value = formatNumberToMask(tx.amount);
-        expenseDescriptionInput.value = tx.description;
-        expenseDateInput.value = tx.date;
-        expenseModalTitle.textContent = "✏️ Editar Gasto";
-        expenseSubmitBtn.textContent = "Atualizar Gasto";
-        openModal("expenseModal");
-      }
-      return;
-    }
-
-    if (deleteBtn) {
-      const id = deleteBtn.getAttribute("data-delete-id");
-      const tx = state.transactions.find((t) => t.id === id);
-      if (!tx) return;
-
-      openConfirm(
-        `Deseja excluir "${tx.description}" (${formatBRL(tx.amount)})?`,
-        () => {
-          state.transactions = state.transactions.filter((t) => t.id !== id);
-          saveState();
-          renderAll();
-          showToast("Registro excluído.");
-        }
-      );
-    }
-  });
-
-  // --- FILTROS DO HISTÓRICO ---
-  filterPills.forEach((pill) => {
-    pill.addEventListener("click", () => {
-      filterPills.forEach((p) => p.classList.remove("active"));
-      pill.classList.add("active");
-      currentFilter = pill.getAttribute("data-filter") || "all";
-      renderHistory();
-    });
-  });
-
-  // --- MODAL CONFIRMAÇÃO ---
-  function openConfirm(message, onAccept) {
-    document.getElementById("confirmModalMessage").textContent = message;
-    pendingConfirmCallback = onAccept;
-    openModal("confirmModal");
-  }
-
-  document.getElementById("cancelConfirmBtn").addEventListener("click", () => {
-    pendingConfirmCallback = null;
-    closeModal("confirmModal");
-  });
-
-  document.getElementById("acceptConfirmBtn").addEventListener("click", () => {
-    if (typeof pendingConfirmCallback === "function") {
-      pendingConfirmCallback();
-    }
-    pendingConfirmCallback = null;
-    closeModal("confirmModal");
-  });
-
-  // --- BACKUP & RESTAURAÇÃO ---
-  document.getElementById("exportBackupBtn").addEventListener("click", async () => {
-    const payload = {
-      app: "MEU DINHEIRO",
-      exportedAt: new Date().toISOString(),
-      data: state
-    };
-
-    const jsonString = JSON.stringify(payload, null, 2);
-    const fileName = `meu-dinheiro-backup-${getTodayLocalISO()}.json`;
-    const blob = new Blob([jsonString], { type: "application/json" });
-
-    // Compartilhamento nativo no iPhone (se disponível) com fallback para download direto
-    if (navigator.canShare && navigator.share) {
-      try {
-        const file = new File([blob], fileName, { type: "application/json" });
-        if (navigator.canShare({ files: [file] })) {
-          await navigator.share({
-            files: [file],
-            title: "Backup Meu Dinheiro"
-          });
-          showToast("Backup pronto! 💾");
-          return;
-        }
-      } catch (err) {
-        if (err && err.name === "AbortError") return;
-      }
-    }
-
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    showToast("Backup baixado! 💾");
-  });
-
-  document.getElementById("importBackupInput").addEventListener("change", (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result));
-        const importedData = parsed && parsed.data ? parsed.data : parsed;
-
-        if (!importedData || !Array.isArray(importedData.transactions)) {
-          throw new Error("Formato inválido");
-        }
-
-        state = {
-          transactions: importedData.transactions,
-          goal:
-            importedData.goal && typeof importedData.goal.targetAmount === "number"
-              ? importedData.goal
-              : structuredClone(defaultState.goal)
-        };
-
-        saveState();
-        renderAll();
-        closeModal("backupModal");
-        showToast("Backup restaurado com sucesso! ✅");
-      } catch (err) {
-        showToast("Arquivo de backup inválido.");
-      } finally {
-        e.target.value = "";
-      }
-    };
-    reader.readAsText(file);
-  });
-
-  document.getElementById("clearAllDataBtn").addEventListener("click", () => {
-    closeModal("backupModal");
-    openConfirm(
-      "Tem certeza que deseja apagar TODOS os registros e zerar o aplicativo?",
-      () => {
-        state = structuredClone(defaultState);
-        saveState();
-        renderAll();
-        showToast("Todos os dados foram apagados.");
-      }
-    );
-  });
-
-  // --- TOAST ---
-  function showToast(message) {
-    toastEl.textContent = message;
-    toastEl.classList.add("show");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      toastEl.classList.remove("show");
-    }, 2600);
-  }
-
-  // --- INICIALIZAÇÃO ---
-  attachCurrencyMask(incomeAmountInput);
-  attachCurrencyMask(expenseAmountInput);
-  attachCurrencyMask(goalAmountInput);
-  updateHeaderMonth();
-  renderAll();
-
-  // --- SERVICE WORKER (MODO OFFLINE) ---
-  if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
-    });
-  }
-})();
