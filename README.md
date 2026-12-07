@@ -35,6 +35,14 @@ No Safari, abra o endereço publicado, toque em **Compartilhar → Adicionar à 
 - Edições em aparelhos diferentes são conciliadas por registro. Para duas alterações do mesmo registro, vence a versão com o maior marcador de tempo, com desempate por identificador. Deixe a hora automática ativada nos aparelhos. Exclusões também são sincronizadas.
 - A sincronização usa uma conexão contínua enquanto o app está aberto. Offline, alterações ficam numa fila persistente e o envio é retomado automaticamente. Limpar os dados do navegador antes da sincronização pode apagar alterações locais. O histórico de alterações ocupa parte da cota do banco.
 
+## Gemini opcional
+
+Em **Ajustes → Configurar chave do Gemini**, informe uma chave criada no Google AI Studio. A chave é testada e fica apenas no armazenamento local daquele navegador. Ela não entra no Firebase nem no backup. Configure separadamente no celular e no computador.
+
+Quando a chave está configurada, fotos e PDFs escolhidos em **Importar Pix** são enviados ao Gemini para extrair valor, data, descrição e identificar se o titular pagou ou recebeu. Com **Registrar automaticamente** ativado, o lançamento é salvo somente quando todos os campos são válidos e a confiança informada é de pelo menos 90%. Arquivos repetidos são detectados pelo hash SHA-256. Em casos duvidosos, o app abre a revisão manual.
+
+O botão **Ver dicas da IA** envia ao Gemini um resumo dos lançamentos registrados e mostra três sugestões de organização. A chave e os comprovantes não são sincronizados. O uso da API segue os termos e os limites da conta Google do titular.
+
 ### Importar um comprovante Pix
 
 Toque em **Importar Pix** e escolha uma foto, uma captura de tela ou um PDF de até 20 MB. O leitor tenta identificar o valor, a data e a descrição. Em PDFs, ele lê a primeira página e usa reconhecimento de imagem quando necessário. Escolha **Entrada** ou **Saída**, confira os campos e toque em **Salvar lançamento**. Se a leitura falhar, você pode preencher os campos manualmente. No primeiro uso de cada formato, abra o app com internet para carregar o leitor. A foto ou PDF fica no aparelho. Apenas o lançamento confirmado entra na sincronização.
